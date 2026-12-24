@@ -1,0 +1,1 @@
+{ "name": "TowerWar.Editor", "rootNamespace": "TowerWar.EditorTools", "references": ["TowerWar.Sim", "TowerWar.Game"], "includePlatforms": ["Editor"] }
