@@ -15,7 +15,7 @@ namespace TowerWar.EditorTools
         public const int LastLevel = 100;
 
         /// <summary>Plays a level and returns the finishing time, or -1 when the bot lost or ran out of time.</summary>
-        public static float Play(LevelDef def, int seed, float think = Quick, float limit = 200f)
+        public static float Play(LevelDef def, int seed, float think = Quick, float limit = 300f)
         {
             var w = new World(def, default, seed); var bot = new Commander(w, World.Player, think, seed * 17 + 3);
             while (w.Winner == 0 && w.Time < limit) { bot.Tick(Dt); if (think < Slow) w.TryRush(); w.Step(Dt); w.Events.Clear(); }
@@ -57,7 +57,7 @@ namespace TowerWar.EditorTools
                 for (int side = 1; side <= 2; side++)
                 {
                     var w = new World(Mirrored(kind, home ?? m % 2 == 0, side, m), default, m + 1); var bot = new Commander(w, World.Player, 0.8f, m * 17 + 3);
-                    while (w.Winner == 0 && w.Time < 240) { bot.Tick(Dt); w.Step(Dt); w.Events.Clear(); }
+                    while (w.Winner == 0 && w.Time < 480) { bot.Tick(Dt); w.Step(Dt); w.Events.Clear(); }
                     points[m] += w.Winner == 0 ? 0.25f : w.Winner == side ? 0.5f : 0f;
                 }
             });
@@ -92,7 +92,7 @@ namespace TowerWar.EditorTools
 
         static float Misfit(int level, Report r)
         {
-            float time = Math.Max(0f, 30f - r.CasualTime) + Math.Max(0f, r.CasualTime - 75f);
+            float time = Math.Max(0f, 30f - r.CasualTime) + Math.Max(0f, r.CasualTime - 90f);
             return Math.Abs(r.Ease - WantedEase(level)) + Math.Max(0f, 0.85f - r.QuickWins) * 3f + Math.Max(0f, 0.5f - r.CasualWins) + time * 0.03f;
         }
 

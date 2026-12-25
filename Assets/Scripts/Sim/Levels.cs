@@ -29,7 +29,7 @@ namespace TowerWar.Sim
             {
                 d.Hint = "DRAG from your blue tower to attack!";
                 t.Add(new TowerDef(0, -4.4f, 1, 12)); t.Add(new TowerDef(0, 0, 0, 5)); t.Add(new TowerDef(0, 4.4f, 2, 6));
-                d.EnemyThink = 7f; d.ParTime = 30;
+                d.EnemyThink = 7f; d.ParTime = 45;
             }
             else if (n == 2)
             {

@@ -15,14 +15,14 @@ public class WorldTests
 
     [Test] public void IdleTowerGrowsAndNeutralDoesNot()
     {
-        var w = Make(new TowerDef(0, -4, 1, 5), new TowerDef(0, 0, 0, 5), new TowerDef(0, 4, 2, 5)); Run(w, 3);
+        var w = Make(new TowerDef(0, -4, 1, 5), new TowerDef(0, 0, 0, 5), new TowerDef(0, 4, 2, 5)); Run(w, 6);
         Assert.Greater(w.Towers[0].Units, 8); Assert.AreEqual(5, w.Towers[1].Units);
     }
 
     [Test] public void ChargeCapturesNeutralWithoutDrainingSource()
     {
         var w = Make(new TowerDef(0, -4, 1, 5), new TowerDef(0, 0, 0, 5), new TowerDef(0, 5, 2, 5));
-        Assert.IsTrue(w.TryLink(1, w.Towers[0], w.Towers[1])); Run(w, 9);
+        Assert.IsTrue(w.TryLink(1, w.Towers[0], w.Towers[1])); Run(w, 14);
         Assert.AreEqual(1, w.Towers[1].Owner); Assert.AreEqual(5, w.Towers[0].Units, 0.01f);
         Assert.IsTrue(w.Events.Any(e => e.Type == EventType.Capture && e.Tower == 1));
     }
@@ -40,7 +40,7 @@ public class WorldTests
     [Test] public void ShrinkingTowerLosesExtraCharges()
     {
         var w = Make(new TowerDef(0, 0, 1, 10), new TowerDef(3, 0, 0, 50), new TowerDef(-3, 0, 0, 50), new TowerDef(0, 4, 2, 20));
-        w.TryLink(1, w.Towers[0], w.Towers[1]); w.TryLink(1, w.Towers[0], w.Towers[2]); w.TryLink(2, w.Towers[3], w.Towers[0]); Run(w, 4);
+        w.TryLink(1, w.Towers[0], w.Towers[1]); w.TryLink(1, w.Towers[0], w.Towers[2]); w.TryLink(2, w.Towers[3], w.Towers[0]); Run(w, 6);
         Assert.AreEqual(1, w.Towers[0].Links.Count);
     }
 
@@ -77,7 +77,7 @@ public class WorldTests
     [Test] public void CapturingEverythingWins()
     {
         var w = Make(new TowerDef(-2, -2, 1, 30), new TowerDef(2, -2, 1, 30), new TowerDef(0, 2, 2, 3));
-        w.TryLink(1, w.Towers[0], w.Towers[2]); w.TryLink(1, w.Towers[1], w.Towers[2]); Run(w, 20);
+        w.TryLink(1, w.Towers[0], w.Towers[2]); w.TryLink(1, w.Towers[1], w.Towers[2]); Run(w, 30);
         Assert.AreEqual(World.Player, w.Winner);
     }
 
@@ -95,16 +95,16 @@ public class WorldTests
         }
     }
 
-    [Test] public void FortressTrainsAtHalfSpeedAndStablesAtFullSpeed()
+    [Test] public void FortressTrainsAtHalfSpeedAndStablesSlightlyFaster()
     {
         float Rate(TowerKind k) { var w = Duel(k); return w.RateOf(w.Towers[0]); }
-        Assert.AreEqual(0.49f, Rate(TowerKind.Fortress) / Rate(TowerKind.Normal), 0.01f);
-        Assert.AreEqual(1f, Rate(TowerKind.Stable) / Rate(TowerKind.Normal), 0.01f);
+        Assert.AreEqual(World.FortressRate, Rate(TowerKind.Fortress) / Rate(TowerKind.Normal), 0.01f);
+        Assert.AreEqual(World.StableRate, Rate(TowerKind.Stable) / Rate(TowerKind.Normal), 0.01f);
     }
 
     [Test] public void KnightAbsorbsTwoClashes()
     {
-        var w = Duel(TowerKind.Fortress); w.TryLink(1, w.Towers[0], w.Towers[1]); w.TryLink(2, w.Towers[1], w.Towers[0]); Run(w, 12);
+        var w = Duel(TowerKind.Fortress); w.TryLink(1, w.Towers[0], w.Towers[1]); w.TryLink(2, w.Towers[1], w.Towers[0]); Run(w, 24);
         var clashes = w.Events.Where(e => e.Type == EventType.Clash).ToList();
         Assert.Greater(clashes.Count, 3);
         for (int i = 0; i < clashes.Count; i++)
@@ -138,7 +138,8 @@ public class WorldTests
     [Test] public void FullFortressRelaysStrengthWithoutMultiplyingIt()
     {
         // 60 seconds of one swordsman lane into a full fortress must not leave as twice the strength.
-        var w = Make(new TowerDef(0, -4, 1, 5), new TowerDef(0, 0, 1, 60, TowerKind.Fortress), new TowerDef(0, 5, 0, 60), new TowerDef(3, 5, 2, 5));
+        // The enemy is as strong as the player, so no final push speeds the charges up.
+        var w = Make(new TowerDef(0, -4, 1, 5), new TowerDef(0, 0, 1, 60, TowerKind.Fortress), new TowerDef(0, 5, 0, 60), new TowerDef(3, 5, 2, 60));
         w.TryLink(1, w.Towers[0], w.Towers[1]); w.TryLink(1, w.Towers[1], w.Towers[2]);
         float knights = w.RateOf(w.Towers[1]), swords = w.RateOf(w.Towers[0]); Run(w, 20);
         float strength = 60 - w.Towers[2].Units, most = (knights * 2 + swords) * 20 + 2;
@@ -198,7 +199,7 @@ public class WorldTests
         w.TryLink(1, w.Towers[0], w.Towers[1]);
         while (Lane(w, 0, 1).Count < 2) w.Step(1 / 60f);
         // As if the stable had changed hands: the leader now belongs to the enemy and wades through a slow field.
-        var lane = Lane(w, 0, 1); lane[0].Owner = 2; lane[0].Kind = UnitKind.Swordsman; var chaser = lane[1]; int owner = chaser.Owner;
+        var lane = Lane(w, 0, 1); lane[0].Owner = 2; lane[0].Kind = UnitKind.Swordsman; var chaser = lane[1]; lane[0].Dist = chaser.Dist + 2; int owner = chaser.Owner;
         while (!w.Events.Any(e => e.Type == EventType.Clash) && w.Time < 10) w.Step(1 / 60f);
         var clash = w.Events.First(e => e.Type == EventType.Clash);
         Assert.AreEqual(owner, clash.Owner); Assert.AreEqual(2, clash.PrevOwner); Assert.IsTrue(clash.Died && clash.PrevDied);
@@ -310,7 +311,7 @@ public class WorldTests
             return w.Towers[0].Units - 10;
         }
         float free = Grown(1, 2.5f);
-        Assert.AreEqual(free * World.ChillFactor, Grown(2, 2.5f), 0.1f); Assert.AreEqual(free, Grown(2, 3.3f), 0.01f); Assert.AreEqual(free, Grown(0, 2.5f), 0.01f);
+        Assert.AreEqual(free * World.ChillFactor, Grown(2, 2.5f), 0.1f); Assert.AreEqual(free, Grown(2, World.SlowRange + 0.1f), 0.01f); Assert.AreEqual(free, Grown(0, 2.5f), 0.01f);
     }
 
     /// <summary>Mirrored maps between equal bots, one of which has the special building. Run it after any change to the rules.</summary>
@@ -332,7 +333,7 @@ public class WorldTests
     [Test] public void LosingEveryTowerLosesTheBattle()
     {
         var w = Make(new TowerDef(0, -3, 1, 3), new TowerDef(-2, 2, 2, 30), new TowerDef(2, 2, 2, 30));
-        w.TryLink(2, w.Towers[1], w.Towers[0]); w.TryLink(2, w.Towers[2], w.Towers[0]); Run(w, 20);
+        w.TryLink(2, w.Towers[1], w.Towers[0]); w.TryLink(2, w.Towers[2], w.Towers[0]); Run(w, 40);
         Assert.AreEqual(2, w.Winner); Assert.IsFalse(w.TryLink(1, w.Towers[0], w.Towers[1]));
     }
 
@@ -410,6 +411,6 @@ public class WorldTests
         float Ease(System.Func<int, bool> which) => Enumerable.Range(1, Trials.LastLevel).Where(which).Average(n => r[n].Ease);
         for (int ten = 1; ten < 10; ten++) Assert.Less(Ease(n => (n - 1) / 10 == ten), Ease(n => (n - 1) / 10 == ten - 1) + 0.02f, "levels from " + (ten * 10 + 1));
         Assert.Less(Ease(n => n % 10 == 0), Ease(n => n % 10 == 9) - 0.03f, "bosses are harder"); Assert.Greater(Ease(n => n > 10 && n % 5 == 1), Ease(n => n > 10 && n % 5 == 4) + 0.03f, "breathers are easier");
-        for (int n = 4; n <= Trials.LastLevel; n++) Assert.That(r[n].CasualTime, Is.InRange(20f, 90f), "seconds a casual player needs for level " + n);
+        for (int n = 4; n <= Trials.LastLevel; n++) Assert.That(r[n].CasualTime, Is.InRange(20f, 105f), "seconds a casual player needs for level " + n);
     }
 }

@@ -18,11 +18,11 @@ Open the project in Unity, open `Assets/Scenes/Main.unity`, set the Game view to
 | Tower | Trains | Effect |
 | --- | --- | --- |
 | Normal | Swordsmen | Standard production |
-| Barracks (long hall, banner) | Spearmen | Charges train 6% faster; idle growth is normal |
+| Barracks (long hall, banner) | Spearmen | Charges train 5% faster; idle growth is normal |
 | Fortress (square, corner turrets) | Knights | Takes half damage once somebody owns it. Knights are trained at half speed but count as two troops |
-| Cannon | Archers | Shoots nearby enemy troops every 1.8 seconds |
-| Stable (barn, from level 16) | Cavalry | Rides 1.5x faster |
-| Mage (spire, from level 22) | Mages | Halves the speed of enemy troops nearby and slows training in enemy towers nearby by 30% |
+| Cannon | Archers | Shoots nearby enemy troops every 3 seconds |
+| Stable (barn, from level 16) | Cavalry | Rides 1.5x faster; charges train 3% faster |
+| Mage (spire, from level 22) | Mages | Halves the speed of enemy troops nearby and slows training in enemy towers nearby by 40% |
 
 Towers change shape and widen at 10, 30 and 60 troops.
 

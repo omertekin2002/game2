@@ -123,8 +123,8 @@ namespace TowerWar.Game
         static readonly string[] Titles = { "", "BARRACKS", "FORTRESS", "CANNON", "STABLE", "MAGE TOWER" };
         static readonly string[] Facts =
         {
-            "", "Trains spearmen 6% faster\nwhile it is attacking.", "Takes half damage once owned. Knights\ntrain half as fast but count as two.", "Shoots an enemy soldier nearby\nevery 1.8 seconds.",
-            "Trains cavalry that rides 1.5x as\nfast as other troops.", "Nearby enemy troops move at half speed,\nand enemy towers train 30% slower."
+            "", "Trains spearmen 5% faster\nwhile it is attacking.", "Takes half damage once owned. Knights\ntrain half as fast but count as two.", "Shoots an enemy soldier nearby\nevery 3 seconds.",
+            "Trains cavalry that rides 1.5x as\nfast as other troops.", "Nearby enemy troops move at half speed,\nand enemy towers train 40% slower."
         };
 
         void Introduce()

@@ -8,9 +8,9 @@ namespace TowerWar.Sim
     {
         public const int Neutral = 0, Player = 1;
         public const float MaxUnits = 60f, Level2At = 10f, Level3At = 30f;
-        public const float UnitSpeed = 2.1f, TowerRadius = 0.62f, CannonRange = 2.4f, CannonInterval = 1.8f;
+        public const float UnitSpeed = 2.1f, TowerRadius = 0.62f, CannonRange = 2.4f, CannonInterval = 3f;
         public const float RushDuration = 6f;
-        public const float SlowRange = 3f, SlowFactor = 0.5f, ChillFactor = 0.7f;
+        public const float SlowRange = 3.2f, SlowFactor = 0.5f, ChillFactor = 0.6f;
         /// <summary>A tower that shrinks keeps its tier until it is this far below the threshold.</summary>
         public const float TierSlack = 2f;
         /// <summary>A side holding this share of all owned troops for a while starts a final push, which ends decided battles.</summary>
@@ -19,7 +19,7 @@ namespace TowerWar.Sim
         const float Contact = 0.2f;
         const float SpawnDist = TowerRadius * 0.8f;
         // Small steps snowball: check any change with BuildingsAreWorthTakingButNeverDominate.
-        public const float BarracksRate = 1.06f, FortressRate = 0.49f, CavalrySpeed = 1.5f;
+        public const float BarracksRate = 1.05f, FortressRate = 0.515f, StableRate = 1.03f, CavalrySpeed = 1.5f;
 
         public readonly LevelDef Def;
         public readonly List<Tower> Towers = new List<Tower>();
@@ -124,8 +124,9 @@ namespace TowerWar.Sim
         public float RateOf(Tower t, bool charging = true)
         {
             if (t.Owner == Neutral) return 0f;
-            float r = t.Level == 3 ? 2.3f : t.Level == 2 ? 1.75f : 1.35f;
+            float r = t.Level == 3 ? 1.15f : t.Level == 2 ? 0.875f : 0.675f;
             if (t.Kind == TowerKind.Barracks && charging) r *= BarracksRate;
+            else if (t.Kind == TowerKind.Stable && charging) r *= StableRate;
             else if (t.Kind == TowerKind.Fortress) r *= FortressRate;
             if (t.Chilled) r *= ChillFactor;
             if (charging && Push > 0f && (t.Owner == Player) == PlayerLeads) r *= 1f + PushBonus * Push;
