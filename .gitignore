@@ -20,3 +20,6 @@ test-results*.xml
 .idea/
 .vs/
 .DS_Store
+
+Art/audio/qa/
+__pycache__/

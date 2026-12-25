@@ -12,8 +12,6 @@ namespace TowerWar.Game
         void Tri(Vector3 a, Vector3 b, Vector3 d, Color col)
         {
             int i = v.Count;
-            // Unlike material colours, vertex colours are not converted to linear space for us.
-            col = col.linear;
             v.Add(a); v.Add(b); v.Add(d); c.Add(col); c.Add(col); c.Add(col);
             t.Add(i); t.Add(i + 1); t.Add(i + 2);
         }
@@ -68,33 +66,81 @@ namespace TowerWar.Game
         public Mesh Build(string name)
         {
             var m = new Mesh { name = name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-            m.SetVertices(v); m.SetColors(c); m.SetTriangles(t, 0); m.RecalculateNormals(); m.RecalculateBounds();
+            m.SetVertices(v); m.SetColors(c); m.SetUVs(0, new Vector2[v.Count]); m.SetTriangles(t, 0); m.RecalculateNormals(); m.RecalculateBounds();
             return m;
         }
     }
 
-    public class Theme { public string Name; public Color Ground, TileA, TileB, Edge, Leaf, Trunk; }
+    public enum Ambient { Meadow, Sand, Snow, Ember, Petals }
+
+    public class Theme
+    {
+        public string Name; public Color Ground, TileA, TileB, Edge, Leaf, Trunk;
+        /// <summary>Light in linear space: the sun, the sky above, light bounced from below, and distance haze (alpha is its strength).</summary>
+        public Vector4 Sun, Sky, Bounce, Haze;
+        /// <summary>What the playfield is multiplied by, in linear space (alpha is the depth of cloud shadows).</summary>
+        public Vector4 Board;
+        /// <summary>Unclaimed towers: chosen against the board, so grey stays readable on ice as well as on basalt.</summary>
+        public Color Neutral;
+        /// <summary>Contact shade, dust from boots and hooves, and falling masonry.</summary>
+        public Color32 Shadow, Dust, Rubble;
+        public Ambient Life;
+    }
 
     public static class Art
     {
         public static readonly Color[] Teams =
         {
-            new Color(0.70f, 0.73f, 0.80f), new Color(0.13f, 0.52f, 1f), new Color(1f, 0.25f, 0.29f),
-            new Color(1f, 0.72f, 0.08f), new Color(0.66f, 0.33f, 0.95f)
+            new Color(0.70f, 0.70f, 0.75f), new Color(0.10f, 0.50f, 1f), new Color(1f, 0.20f, 0.24f),
+            new Color(1f, 0.76f, 0.05f), new Color(0.66f, 0.28f, 0.98f)
         };
 
         static Color C(string hex) { ColorUtility.TryParseHtmlString("#" + hex, out var c); return c; }
 
         public static readonly Theme[] Themes =
         {
-            new Theme { Name = "Greenmarch", Ground = C("6CC46B"), TileA = C("A5E082"), TileB = C("9AD877"), Edge = C("B98A5A"), Leaf = C("3FA45C"), Trunk = C("8A5D3B") },
-            new Theme { Name = "Dune Reach", Ground = C("EBB866"), TileA = C("FBE0A0"), TileB = C("F6D691"), Edge = C("C98850"), Leaf = C("6FAE5A"), Trunk = C("9A6B3F") },
-            new Theme { Name = "Frosthold", Ground = C("9CCBEA"), TileA = C("EAF6FF"), TileB = C("DDEFFC"), Edge = C("7FA3C7"), Leaf = C("4F9FA8"), Trunk = C("6D5B57") },
-            new Theme { Name = "Emberfall", Ground = C("6B4A5E"), TileA = C("A9808A"), TileB = C("9F7681"), Edge = C("4B3144"), Leaf = C("E0713F"), Trunk = C("3D2A33") },
-            new Theme { Name = "Blossom Vale", Ground = C("7CC7A8"), TileA = C("C9EFC8"), TileB = C("BEE8BE"), Edge = C("A98078"), Leaf = C("F58FB4"), Trunk = C("7A5548") }
+            new Theme { Name = "Greenmarch", Ground = C("6CC46B"), TileA = C("A5E082"), TileB = C("9AD877"), Edge = C("B98A5A"), Leaf = C("3FA45C"), Trunk = C("8A5D3B"),
+                Sun = new Vector4(0.74f, 0.63f, 0.45f), Sky = new Vector4(0.36f, 0.45f, 0.60f), Bounce = new Vector4(0.33f, 0.34f, 0.27f), Haze = new Vector4(0.42f, 0.70f, 0.72f, 0.35f),
+                Board = new Vector4(0.80f, 0.86f, 0.84f, 0.20f), Neutral = C("B4B3BE"), Shadow = new Color32(16, 44, 40, 135), Dust = new Color32(240, 232, 200, 190), Rubble = new Color32(206, 200, 204, 255), Life = Ambient.Meadow },
+            new Theme { Name = "Dune Reach", Ground = C("EBB866"), TileA = C("FBE0A0"), TileB = C("F6D691"), Edge = C("C98850"), Leaf = C("6FAE5A"), Trunk = C("9A6B3F"),
+                Sun = new Vector4(0.78f, 0.62f, 0.41f), Sky = new Vector4(0.38f, 0.43f, 0.57f), Bounce = new Vector4(0.42f, 0.33f, 0.25f), Haze = new Vector4(0.95f, 0.72f, 0.45f, 0.35f),
+                Board = new Vector4(0.86f, 0.80f, 0.76f, 0.15f), Neutral = C("A9AFC0"), Shadow = new Color32(66, 32, 34, 135), Dust = new Color32(255, 238, 200, 200), Rubble = new Color32(226, 196, 160, 255), Life = Ambient.Sand },
+            new Theme { Name = "Frosthold", Ground = C("9CCBEA"), TileA = C("EAF6FF"), TileB = C("DDEFFC"), Edge = C("7FA3C7"), Leaf = C("4F9FA8"), Trunk = C("6D5B57"),
+                Sun = new Vector4(0.74f, 0.62f, 0.46f), Sky = new Vector4(0.38f, 0.44f, 0.56f), Bounce = new Vector4(0.38f, 0.40f, 0.46f), Haze = new Vector4(0.55f, 0.76f, 0.95f, 0.40f),
+                Board = new Vector4(1.04f, 0.93f, 0.83f, 0.14f), Neutral = C("A6A0A1"), Shadow = new Color32(18, 34, 74, 140), Dust = new Color32(255, 255, 255, 215), Rubble = new Color32(206, 216, 236, 255), Life = Ambient.Snow },
+            new Theme { Name = "Emberfall", Ground = C("6B4A5E"), TileA = C("A9808A"), TileB = C("9F7681"), Edge = C("4B3144"), Leaf = C("E0713F"), Trunk = C("3D2A33"),
+                Sun = new Vector4(0.86f, 0.60f, 0.40f), Sky = new Vector4(0.42f, 0.38f, 0.54f), Bounce = new Vector4(0.48f, 0.28f, 0.22f), Haze = new Vector4(0.42f, 0.14f, 0.16f, 0.40f),
+                Board = new Vector4(0.80f, 0.74f, 0.80f, 0.20f), Neutral = C("B9BDCB"), Shadow = new Color32(20, 8, 24, 160), Dust = new Color32(196, 172, 180, 180), Rubble = new Color32(160, 138, 150, 255), Life = Ambient.Ember },
+            new Theme { Name = "Blossom Vale", Ground = C("7CC7A8"), TileA = C("C9EFC8"), TileB = C("BEE8BE"), Edge = C("A98078"), Leaf = C("F58FB4"), Trunk = C("7A5548"),
+                Sun = new Vector4(0.74f, 0.62f, 0.49f), Sky = new Vector4(0.39f, 0.45f, 0.61f), Bounce = new Vector4(0.39f, 0.36f, 0.34f), Haze = new Vector4(0.95f, 0.62f, 0.74f, 0.35f),
+                Board = new Vector4(0.92f, 0.86f, 0.82f, 0.16f), Neutral = C("A6A9B8"), Shadow = new Color32(52, 28, 48, 135), Dust = new Color32(255, 244, 232, 200), Rubble = new Color32(214, 206, 210, 255), Life = Ambient.Petals }
         };
 
         public static Theme ThemeFor(int level) => Themes[(level - 1) / 10 % Themes.Length];
+
+        public static void UseTheme(Theme th)
+        {
+            Shader.SetGlobalVector("_KfSun", th.Sun); Shader.SetGlobalVector("_KfSky", th.Sky);
+            Shader.SetGlobalVector("_KfBounce", th.Bounce); Shader.SetGlobalVector("_KfHaze", th.Haze);
+            Shader.SetGlobalVector("_KfBoard", th.Board); Gloom(0); Teams[0] = th.Neutral;
+            for (int i = 0; i < Teams.Length; i++) { Dress(Solid(i), i); Solid(i).SetColor("_Team", Teams[i]); Solid(i).SetColor("_Aura", Color.clear); Solid(i).SetColor("_Blade", Color.clear); }
+        }
+
+        /// <summary>0 to 1: drains the colour from the world.</summary>
+        public static void Gloom(float amount) => Shader.SetGlobalFloat("_KfGloom", amount);
+
+        /// <summary>
+        /// Gold trim turns ivory on the gold faction, so gold only ever means one owner. Unclaimed towers have grey metal and
+        /// dark windows.
+        /// </summary>
+        public static void Dress(Material m, int team)
+        {
+            m.SetColor("_Trim", team == 3 ? new Color(1f, 0.97f, 0.90f, 1f) : team == 0 ? new Color(0.60f, 0.61f, 0.66f, 1f) : Color.clear);
+            m.SetFloat("_Calm", team == 0 ? 1 : 0);
+        }
+
+        /// <summary>Paint for the roofs and banners of a tower: duller when nobody owns it.</summary>
+        public static Color Roof(int team) { var c = Teams[team]; return team == 0 ? new Color(c.r * 0.85f, c.g * 0.85f, c.b * 0.85f, 1) : c; }
 
         public static Color Solid(Color c) => new Color(c.r, c.g, c.b, 0f);
         static readonly Color Team = new Color(1, 1, 1, 1), TeamDark = new Color(0.74f, 0.74f, 0.80f, 1), Stone = new Color(0.90f, 0.89f, 0.93f, 0.10f),
@@ -102,7 +148,7 @@ namespace TowerWar.Game
 
         static Material[] solids;
         static Shader toon, path;
-        static Mesh soldier, chip, quad;
+        static Mesh soldier, quad; static Sprite badge;
         static readonly Dictionary<int, Mesh> towers = new Dictionary<int, Mesh>();
 
         public static Material Solid(int team)
@@ -110,7 +156,7 @@ namespace TowerWar.Game
             if (solids == null || solids[0] == null)
             {
                 solids = new Material[Teams.Length];
-                for (int i = 0; i < solids.Length; i++) { solids[i] = NewSolid(Teams[i]); solids[i].enableInstancing = true; }
+                for (int i = 0; i < solids.Length; i++) { solids[i] = NewSolid(Teams[i]); solids[i].enableInstancing = true; solids[i].SetFloat("_Mark", 1); }
             }
             return solids[team];
         }
@@ -121,13 +167,72 @@ namespace TowerWar.Game
             var m = new Material(toon); m.SetColor("_Team", team); return m;
         }
 
-        /// <param name="shape">0 chevron path, 1 ring, 2 disc.</param>
-        public static Material NewMark(Color colour, int shape, float scroll = 0f)
+        static Mesh crown, emblem;
+        /// <summary>Stand-ins for the boss's floating crown and the seal under his tower.</summary>
+        public static Mesh Crown
+        {
+            get
+            {
+                if (crown != null) return crown;
+                Color gold = new Color(1f, 0.80f, 0.26f, 0), pale = new Color(1f, 0.90f, 0.55f, 0);
+                var b = new MeshBuilder().Frustum(12, 0.36f, 0.38f, 0, 0.12f, gold).Frustum(12, 0.39f, 0.39f, 0.10f, 0.15f, pale).Frustum(12, 0.31f, 0.25f, 0.12f, 0.24f, Team);
+                for (int i = 0; i < 6; i++)
+                {
+                    float a = i * Mathf.PI / 3 + Mathf.PI / 6; var at = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 0.34f;
+                    b.Frustum(4, 0.11f, 0.02f, 0.13f, 0.40f, gold, at).Frustum(6, 0.04f, 0.04f, 0.38f, 0.45f, pale, at * 1.03f);
+                }
+                return crown = b.Build("Crown");
+            }
+        }
+        public static Mesh Emblem
+        {
+            get
+            {
+                if (emblem != null) return emblem;
+                Color dark = new Color(0.20f, 0.16f, 0.24f, 0), gold = new Color(0.95f, 0.72f, 0.24f, 0);
+                var b = new MeshBuilder().Frustum(28, 1.10f, 1.08f, 0, 0.020f, gold).Frustum(28, 1.02f, 1.02f, 0, 0.026f, dark).Frustum(28, 0.90f, 0.90f, 0, 0.032f, new Color(0.42f, 0.36f, 0.46f, 0.8f));
+                for (int i = 0; i < 8; i++) { float a = i * Mathf.PI / 4; b.Frustum(3, 0.17f, 0.15f, 0, 0.024f, i % 2 == 0 ? Team : gold, new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 1.08f, -a / (Mathf.PI * 2) * 3); }
+                return emblem = b.Build("Emblem");
+            }
+        }
+
+        static Material scenery;
+        /// <summary>For the ground and rocks: the board is toned down and clouds drift over it.</summary>
+        public static Material Scenery
+        {
+            get { if (scenery == null) { scenery = NewSolid(Color.white); scenery.SetFloat("_Ground", 1); } return scenery; }
+        }
+
+        /// <param name="shape">0 road, 1 ring, 2 disc, 3 frost field, 4 target, 5 finger trail, 6 the arrowhead of a road where soldiers stand on it.</param>
+        public static Material NewMark(Color colour, int shape)
         {
             if (path == null) path = Resources.Load<Material>("Path").shader;
             var m = new Material(path);
-            m.SetColor("_Color", colour); m.SetFloat("_Shape", shape); m.SetFloat("_Scroll", scroll);
+            m.SetColor("_Color", colour); m.SetFloat("_Shape", shape);
+            // The end of the opaque queue still receives shadows; fields lie under roads, roads under targets.
+            m.renderQueue = shape == 5 ? 2990 : shape == 3 ? 2440 : shape == 0 ? 2445 : 2450;
+            if (shape == 6) { m.renderQueue = 2447; m.SetFloat("_Depth", (float)UnityEngine.Rendering.CompareFunction.Greater); m.SetFloat("_Where", (float)UnityEngine.Rendering.CompareFunction.Equal); }
             return m;
+        }
+
+        /// <summary>White pill with a dark rim and a soft shine; tinting it gives a faction plate that is 0.5 units tall.</summary>
+        public static Sprite Badge
+        {
+            get
+            {
+                if (badge != null) return badge;
+                const int n = 96; var t = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear };
+                var px = new Color32[n * n];
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float dx = Mathf.Max(0, Mathf.Abs(x - 47.5f) - 6), dy = Mathf.Max(0, Mathf.Abs(y - 47.5f) - 6), inside = 41 - Mathf.Sqrt(dx * dx + dy * dy);
+                        float face = Mathf.Lerp(0.86f, 1f, Mathf.SmoothStep(0, 1, (y - 30) / 40f)), v = Mathf.Lerp(0.26f, face, Mathf.Clamp01(inside - 9));
+                        byte b = (byte)(255 * v); px[y * n + x] = new Color32(b, b, b, (byte)(255 * Mathf.Clamp01(inside)));
+                    }
+                t.SetPixels32(px); t.Apply();
+                return badge = Sprite.Create(t, new Rect(0, 0, n, n), Vector2.one * 0.5f, n / 0.5f, 0, SpriteMeshType.FullRect, Vector4.one * 47);
+            }
         }
 
         public static Mesh Quad
@@ -150,8 +255,6 @@ namespace TowerWar.Game
             .Frustum(6, 0.12f, 0.0f, 0.34f, 0.47f, TeamDark)
             .Build("Soldier");
 
-        public static Mesh Chip => chip != null ? chip : chip = new MeshBuilder().Box(Vector3.zero, Vector3.one, Team).Build("Chip");
-
         public static float TowerTop(TowerKind kind, int level) => (kind == TowerKind.Fortress ? 1.15f : 1.3f) + level * 0.36f;
 
         public static Mesh TowerMesh(TowerKind kind, int level)
@@ -173,6 +276,16 @@ namespace TowerWar.Game
                         b.Frustum(6, 0.17f, 0.15f, 0.1f, h + 0.24f, TeamDark, at).Frustum(6, 0.21f, 0, h + 0.24f, h + 0.52f, Team, at);
                     }
                     b.Frustum(6, 0.26f, 0.22f, h + 0.14f, h + 0.34f, Stone).Frustum(6, 0.32f, 0, h + 0.34f, h + 0.62f, Team);
+                    break;
+                case TowerKind.Stable:
+                    b.Box(new Vector3(0, h * 0.36f + 0.1f, 0), new Vector3(1.1f, h * 0.72f, 0.85f), Stone)
+                     .Gable(1.3f, 1.1f, h * 0.72f + 0.1f, 0.42f, Team, Stone)
+                     .Box(new Vector3(0, 0.36f, -0.44f), new Vector3(0.5f, 0.46f, 0.06f), Dark)
+                     .Box(new Vector3(-0.3f, h * 0.72f + 0.3f, -0.42f), new Vector3(0.14f, 0.3f, 0.06f), StoneDark).Box(new Vector3(0.3f, h * 0.72f + 0.3f, -0.42f), new Vector3(0.14f, 0.3f, 0.06f), StoneDark);
+                    break;
+                case TowerKind.Mage:
+                    b.Frustum(8, r, r * 0.55f, 0.14f, h, Stone).Frustum(8, r * 0.6f, r * 0.95f, h, h + 0.14f, TeamDark)
+                     .Frustum(8, r * 0.95f, r * 0.3f, h + 0.14f, h + 0.44f, Team).Frustum(5, 0.05f, 0.17f, h + 0.5f, h + 0.68f, Team).Frustum(5, 0.17f, 0, h + 0.68f, h + 1.0f, Team);
                     break;
                 case TowerKind.Barracks:
                     b.Box(new Vector3(0, h * 0.42f + 0.1f, 0), new Vector3(0.95f, h * 0.84f, 0.8f), Stone)
@@ -212,6 +325,7 @@ namespace TowerWar.Game
                     b.Box(new Vector3((x - 2.5f) * 1.5f, -0.05f, (z - 4) * 1.533f), new Vector3(1.5f, 0.1f, 1.533f), Solid((x + z) % 2 == 0 ? th.TileA : th.TileB));
             foreach (var r in def.Rocks)
             {
+                if (Models.Env(th, "Rock_A") != null) break;
                 var at = new Vector3(r.Pos.X, 0, r.Pos.Y); Color stone = Solid(Color.Lerp(th.Edge, Color.gray, 0.55f));
                 b.Frustum(7, r.Radius, r.Radius * 0.6f, 0, r.Radius * 1.0f, stone, at).Frustum(5, r.Radius * 0.6f, r.Radius * 0.2f, r.Radius * 1.0f, r.Radius * 1.5f, stone * 1.12f, at)
                  .Frustum(6, r.Radius * 0.5f, r.Radius * 0.2f, 0, r.Radius * 0.6f, stone * 0.9f, at + new Vector3(r.Radius * 0.6f, 0, -r.Radius * 0.5f));

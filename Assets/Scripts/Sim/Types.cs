@@ -3,7 +3,10 @@ using System.Collections.Generic;
 
 namespace TowerWar.Sim
 {
-    public enum TowerKind { Normal, Barracks, Fortress, Cannon }
+    public enum TowerKind { Normal, Barracks, Fortress, Cannon, Stable, Mage }
+
+    /// <summary>What a tower trains, in the same order as <see cref="TowerKind"/>.</summary>
+    public enum UnitKind { Swordsman, Spearman, Knight, Archer, Cavalry, Mage }
 
     public struct V2
     {
@@ -62,19 +65,35 @@ namespace TowerWar.Sim
         public int Id; public V2 Pos; public int Owner; public TowerKind Kind; public float Units;
         public readonly List<Link> Links = new List<Link>();
         internal float CannonTimer;
-        public int Level => World.LevelFor(Units);
+        /// <summary>1-4, the fourth marking a full tower. It lags a little when the tower shrinks, so rules, AI and view all read it here.</summary>
+        public int Tier = 1;
+        public int Level => Math.Min(Tier, 3);
+        /// <summary>A hostile mage tower nearby slows its training.</summary>
+        public bool Chilled { get; internal set; }
         /// <summary>Bigger towers can charge in more directions at once.</summary>
         public int MaxLinks => Level;
     }
 
     public class Link { public Tower From, To; internal float Acc; }
 
-    public class Unit { public int Id, Owner, From, To; public float Dist, Length; public bool Dead; }
+    public class Unit
+    {
+        public int Id, Owner, From, To; public UnitKind Kind;
+        /// <summary>Clashes it can still absorb, and what it adds to or takes from the tower it reaches.</summary>
+        public int Power;
+        /// <summary>Distance along the lane now, and before the latest step so the view can interpolate.</summary>
+        public float Dist, Prev, Length;
+        public bool Dead, Slowed;
+        /// <summary>For the view only: which of the four shared marching beats it follows, or -1.</summary>
+        public int Beat;
+    }
 
-    public enum EventType { Arrive, Clash, Capture, LevelUp, LevelDown, CannonShot, LinkMade, LinkCut, RushStart }
+    public enum EventType { Arrive, Clash, Capture, LevelUp, LevelDown, CannonShot, Slowed, LinkMade, LinkCut, RushStart, FinalPush }
 
     public struct SimEvent
     {
         public EventType Type; public int Tower, Owner, PrevOwner; public V2 Pos;
+        /// <summary>Clashes and cannon shots: the victims' kinds, whether each side died, and the first one's heading.</summary>
+        public UnitKind Unit, PrevUnit; public bool Died, PrevDied; public V2 Dir;
     }
 }

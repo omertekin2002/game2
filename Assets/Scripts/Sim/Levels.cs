@@ -6,6 +6,10 @@ namespace TowerWar.Sim
     public static partial class Levels
     {
         public const float HalfWidth = 3.4f, HalfHeight = 5.8f;
+        /// <summary>Least distance between towers, which leaves room for full-grown ones.</summary>
+        public const float Spacing = 2.2f;
+        /// <summary>First levels with these towers.</summary>
+        public const int StableFrom = 16, MageFrom = 22;
 
         public static LevelDef Get(int number)
         {
@@ -23,13 +27,13 @@ namespace TowerWar.Sim
             var t = d.Towers;
             if (n == 1)
             {
-                d.Hint = "DRAG from your blue tower to charge!";
+                d.Hint = "DRAG from your blue tower to attack!";
                 t.Add(new TowerDef(0, -4.4f, 1, 12)); t.Add(new TowerDef(0, 0, 0, 5)); t.Add(new TowerDef(0, 4.4f, 2, 6));
                 d.EnemyThink = 7f; d.ParTime = 30;
             }
             else if (n == 2)
             {
-                d.Hint = "10+ troops = 2 charges. 30+ = 3 charges!";
+                d.Hint = "10+ troops = 2 paths. 30+ = 3 paths!";
                 t.Add(new TowerDef(0, -4.6f, 1, 14)); t.Add(new TowerDef(-2.4f, -1.2f, 0, 6)); t.Add(new TowerDef(2.4f, -1.2f, 0, 6));
                 t.Add(new TowerDef(0, 1.6f, 0, 10)); t.Add(new TowerDef(0, 5f, 2, 10));
                 d.ParTime = 40;
@@ -65,27 +69,31 @@ namespace TowerWar.Sim
             {
                 Boss = boss,
                 Enemies = boss ? 1 : n < 8 ? 1 : n < 20 ? 1 + r.Next(2) : 1 + r.Next(3),
-                EnemyRate = 0.62f + 0.48f * k - (breather ? 0.08f : 0f),
+                EnemyRate = 0.62f + 0.42f * k - (breather ? 0.08f : boss ? 0.14f + 0.12f * k : 0f) /* bosses hold a big fortress */,
                 EnemyThink = 2.3f - 1.5f * k + (breather ? 0.3f : 0f)
             };
+            if (n == StableFrom) d.Hint = "STABLES send cavalry. They ride 1.5x faster!";
+            if (n == MageFrom) d.Hint = "MAGE TOWERS slow enemy troops and towers nearby!";
             var t = d.Towers;
             t.Add(new TowerDef(Range(r, -1.8f, 1.8f), -HalfHeight + 0.5f, 1, 12));
             for (int e = 0; e < d.Enemies; e++)
             {
                 float x = d.Enemies == 1 ? Range(r, -1.8f, 1.8f) : d.Enemies == 2 ? (e == 0 ? -2.6f : 2.6f) : (e - 1) * 2.9f;
                 float y = d.Enemies == 3 && e != 1 ? 2.6f : HalfHeight - 0.5f;
-                t.Add(new TowerDef(x, y, 2 + e, boss ? 34 : 10 + (int)(6 * k), boss ? TowerKind.Fortress : TowerKind.Normal));
+                t.Add(new TowerDef(x, y, 2 + e, boss ? 30 : 10 + (int)(6 * k), boss ? TowerKind.Fortress : TowerKind.Normal));
             }
             int total = Math.Min(12, 5 + d.Enemies + n / 6);
             for (int tries = 0; t.Count < total && tries < 400; tries++)
             {
                 var p = new V2(Range(r, -HalfWidth, HalfWidth), Range(r, -HalfHeight, HalfHeight));
                 bool ok = true;
-                foreach (var o in t) if (V2.Dist(o.Pos, p) < 2.05f) { ok = false; break; }
+                foreach (var o in t) if (V2.Dist(o.Pos, p) < Spacing) { ok = false; break; }
                 if (!ok) continue;
                 var kind = TowerKind.Normal;
                 if (n >= 5 && r.NextDouble() < 0.4)
-                    kind = (TowerKind)(1 + r.Next(n >= 14 ? 3 : n >= 9 ? 2 : 1));
+                    kind = (TowerKind)(1 + r.Next(n >= MageFrom ? 5 : n >= StableFrom ? 4 : n >= 14 ? 3 : n >= 9 ? 2 : 1));
+                // The level that introduces a kind always shows one.
+                if (t.Count == 1 + d.Enemies) kind = n == StableFrom ? TowerKind.Stable : n == MageFrom ? TowerKind.Mage : kind;
                 t.Add(new TowerDef(p.X, p.Y, 0, 4 + r.Next(6 + (int)(12 * k)), kind));
             }
             if (t.Count < Math.Min(total, 9)) return null;

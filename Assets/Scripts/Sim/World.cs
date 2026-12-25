@@ -8,8 +8,18 @@ namespace TowerWar.Sim
     {
         public const int Neutral = 0, Player = 1;
         public const float MaxUnits = 60f, Level2At = 10f, Level3At = 30f;
-        public const float UnitSpeed = 2.1f, TowerRadius = 0.62f, CannonRange = 2.7f, CannonInterval = 0.9f;
+        public const float UnitSpeed = 2.1f, TowerRadius = 0.62f, CannonRange = 2.4f, CannonInterval = 1.8f;
         public const float RushDuration = 6f;
+        public const float SlowRange = 3f, SlowFactor = 0.5f, ChillFactor = 0.7f;
+        /// <summary>A tower that shrinks keeps its tier until it is this far below the threshold.</summary>
+        public const float TierSlack = 2f;
+        /// <summary>A side holding this share of all owned troops for a while starts a final push, which ends decided battles.</summary>
+        public const float PushShare = 0.75f, PushDelay = 6f, PushRamp = 15f, PushBonus = 1f, PatienceTime = 120f;
+        /// <summary>Hostile soldiers in one lane fight when the one behind gets this close.</summary>
+        const float Contact = 0.2f;
+        const float SpawnDist = TowerRadius * 0.8f;
+        // Small steps snowball: check any change with BuildingsAreWorthTakingButNeverDominate.
+        public const float BarracksRate = 1.06f, FortressRate = 0.49f, CavalrySpeed = 1.5f;
 
         public readonly LevelDef Def;
         public readonly List<Tower> Towers = new List<Tower>();
@@ -20,10 +30,15 @@ namespace TowerWar.Sim
         public float RushLeft { get; private set; }
         /// <summary>0 while playing, otherwise the winning faction (2 means the player lost).</summary>
         public int Winner { get; private set; }
+        /// <summary>How far the leading side's final push has built up, 0 to 1, and whether it is the player's.</summary>
+        public float Push { get; private set; }
+        public bool PlayerLeads { get; private set; }
 
         readonly bool[] open;
         readonly PlayerPerks perks;
         readonly List<Commander> commanders = new List<Commander>();
+        readonly List<Tower> mages = new List<Tower>();
+        readonly Stack<Unit> pool = new Stack<Unit>();
         int nextUnit;
 
         public World(LevelDef def, PlayerPerks perks = default, int seed = 1)
@@ -34,7 +49,7 @@ namespace TowerWar.Sim
             {
                 var d = def.Towers[i];
                 float units = d.Units + (d.Owner == Player ? perks.BonusUnits : 0f);
-                Towers.Add(new Tower { Id = i, Pos = d.Pos, Owner = d.Owner, Kind = d.Kind, Units = Math.Min(MaxUnits, units) });
+                Towers.Add(new Tower { Id = i, Pos = d.Pos, Owner = d.Owner, Kind = d.Kind, Units = Math.Min(MaxUnits, units), Tier = TierFor(Math.Min(MaxUnits, units)) });
             }
             Lanes = new List<Unit>[n * n];
             open = new bool[n * n];
@@ -48,7 +63,19 @@ namespace TowerWar.Sim
                 commanders.Add(new Commander(this, 2 + e, def.EnemyThink, seed * 31 + e));
         }
 
-        public static int LevelFor(float units) => units >= Level3At ? 3 : units >= Level2At ? 2 : 1;
+        /// <summary>Tier 1-4 for a troop count; the fourth marks a full tower.</summary>
+        /// <param name="held">The tier it already has, which it loses only a little below the threshold.</param>
+        public static int TierFor(float units, int held = 1)
+        {
+            int Raw(float u) => u >= MaxUnits ? 4 : u >= Level3At ? 3 : u >= Level2At ? 2 : 1;
+            return Math.Max(Raw(units), Math.Min(held, Raw(units + TierSlack)));
+        }
+
+        public static UnitKind UnitOf(TowerKind kind) => (UnitKind)(int)kind;
+        public static int PowerOf(UnitKind kind) => kind == UnitKind.Knight ? 2 : 1;
+        /// <summary>Closest that friendly soldiers in one lane may march.</summary>
+        public static float GapOf(UnitKind kind) => kind == UnitKind.Cavalry ? 0.5f : 0.32f;
+        public static float BaseSpeed(UnitKind kind) => kind == UnitKind.Cavalry ? UnitSpeed * CavalrySpeed : UnitSpeed;
 
         public static bool PathOpen(LevelDef def, int a, int b)
         {
@@ -93,23 +120,28 @@ namespace TowerWar.Sim
             return true;
         }
 
-        public float RateOf(Tower t)
+        /// <summary>Soldiers trained per second for each charge. An idle tower grows by this times the soldiers' power.</summary>
+        public float RateOf(Tower t, bool charging = true)
         {
             if (t.Owner == Neutral) return 0f;
             float r = t.Level == 3 ? 2.3f : t.Level == 2 ? 1.75f : 1.35f;
-            if (t.Kind == TowerKind.Barracks) r *= 1.5f;
+            if (t.Kind == TowerKind.Barracks && charging) r *= BarracksRate;
+            else if (t.Kind == TowerKind.Fortress) r *= FortressRate;
+            if (t.Chilled) r *= ChillFactor;
+            if (charging && Push > 0f && (t.Owner == Player) == PlayerLeads) r *= 1f + PushBonus * Push;
             if (t.Owner == Player) r *= (1f + perks.RateBonus) * (RushLeft > 0f ? 2f : 1f);
             else r *= Def.EnemyRate;
             return r;
         }
 
-        public float SpeedOf(int owner) => owner == Player && RushLeft > 0f ? UnitSpeed * 1.4f : UnitSpeed;
+        public float SpeedOf(UnitKind kind, int owner, bool slowed) =>
+            BaseSpeed(kind) * (owner == Player && RushLeft > 0f ? 1.4f : 1f) * (slowed ? SlowFactor : 1f);
 
         public float Force(int owner)
         {
             float s = 0f;
             foreach (var t in Towers) if (t.Owner == owner) s += t.Units;
-            foreach (var lane in Lanes) foreach (var u in lane) if (u.Owner == owner) s += 1f;
+            foreach (var lane in Lanes) foreach (var u in lane) if (u.Owner == owner) s += u.Power;
             return s;
         }
 
@@ -129,34 +161,69 @@ namespace TowerWar.Sim
             if (RushLeft > 0f) RushLeft = Math.Max(0f, RushLeft - dt);
             else RushCharge = Math.Min(1f, RushCharge + dt / 50f * (1f + perks.RushBonus));
 
+            Tide(dt);
             foreach (var c in commanders) c.Tick(dt);
             Produce(dt);
             March(dt);
             FireCannons(dt);
-            foreach (var lane in Lanes) lane.RemoveAll(u => u.Dead);
+            foreach (var lane in Lanes) Bury(lane);
             CheckEnd();
+        }
+
+        /// <summary>Measures who is ahead. All enemies count together, so rivals who hold each other in check still close in.</summary>
+        void Tide(float dt)
+        {
+            float mine = 0f, theirs = 0f;
+            foreach (var t in Towers) if (t.Owner == Player) mine += t.Units + 5f; else if (t.Owner != Neutral) theirs += t.Units + 5f;
+            float all = mine + theirs; bool player = mine >= theirs;
+            if (startShare < 0f) startShare = all > 0f ? mine / all : 0f;
+            // Against several enemies the player starts with a small share, which alone must not count as losing.
+            float need = player ? PushShare : Math.Max(PushShare, 1f - 0.6f * startShare);
+            // Long battles end on a smaller lead.
+            if (Time > PatienceTime) need = Math.Max(0.55f, need - (Time - PatienceTime) / 300f);
+            if (all <= 0f || Math.Max(mine, theirs) < need * all) { ahead = 0f; Push = Math.Max(0f, Push - dt / 3f); return; }
+            if (player != PlayerLeads) { ahead = 0f; Push = 0f; PlayerLeads = player; }
+            ahead += dt;
+            if (ahead < PushDelay) return;
+            if (Push <= 0f) Events.Add(new SimEvent { Type = EventType.FinalPush, Owner = player ? Player : 2 });
+            Push = Math.Min(1f, Push + dt / PushRamp);
+        }
+        float ahead, startShare = -1f;
+
+        void Bury(List<Unit> lane)
+        {
+            int kept = 0;
+            for (int i = 0; i < lane.Count; i++)
+                if (lane[i].Dead) pool.Push(lane[i]); else lane[kept++] = lane[i];
+            if (kept < lane.Count) lane.RemoveRange(kept, lane.Count - kept);
         }
 
         void Produce(float dt)
         {
+            mages.Clear();
+            foreach (var t in Towers) if (t.Kind == TowerKind.Mage && t.Owner != Neutral) mages.Add(t);
+            foreach (var t in Towers)
+            {
+                t.Chilled = false;
+                foreach (var m in mages) if (m.Owner != t.Owner && t.Owner != Neutral && V2.Dist(m.Pos, t.Pos) < SlowRange) t.Chilled = true;
+            }
             foreach (var t in Towers)
             {
                 if (t.Owner == Neutral) continue;
-                float rate = RateOf(t);
-                if (t.Links.Count == 0) { SetUnits(t, Math.Min(MaxUnits, t.Units + rate * dt)); continue; }
+                float rate = RateOf(t, t.Links.Count > 0); var kind = UnitOf(t.Kind);
+                if (t.Links.Count == 0) { SetUnits(t, Math.Min(MaxUnits, t.Units + rate * PowerOf(kind) * dt)); continue; }
                 foreach (var l in t.Links)
                 {
                     l.Acc = Math.Min(8f, l.Acc + rate * dt);
                     if (l.Acc < 1f) continue;
                     // Keep marching soldiers from overlapping when reinforcements pour through a full tower.
                     var lane = Lanes[t.Id * Towers.Count + l.To.Id];
-                    if (lane.Count > 0 && lane[lane.Count - 1].Dist < TowerRadius + 0.2f) continue;
+                    if (lane.Count > 0 && lane[lane.Count - 1].Dist < SpawnDist + GapOf(kind)) continue;
                     l.Acc -= 1f;
-                    lane.Add(new Unit
-                    {
-                        Id = nextUnit++, Owner = t.Owner, From = t.Id, To = l.To.Id,
-                        Dist = TowerRadius * 0.8f, Length = V2.Dist(t.Pos, l.To.Pos)
-                    });
+                    var u = pool.Count > 0 ? pool.Pop() : new Unit();
+                    u.Id = nextUnit++; u.Owner = t.Owner; u.From = t.Id; u.To = l.To.Id; u.Kind = kind; u.Power = PowerOf(kind);
+                    u.Dist = u.Prev = SpawnDist; u.Length = V2.Dist(t.Pos, l.To.Pos); u.Dead = u.Slowed = false; u.Beat = -1;
+                    lane.Add(u);
                 }
             }
         }
@@ -164,8 +231,7 @@ namespace TowerWar.Sim
         void March(float dt)
         {
             int n = Towers.Count;
-            foreach (var lane in Lanes)
-                foreach (var u in lane) u.Dist += SpeedOf(u.Owner) * dt;
+            foreach (var lane in Lanes) if (lane.Count > 0) Advance(lane, dt);
 
             for (int i = 0; i < n; i++)
                 for (int j = i + 1; j < n; j++)
@@ -175,10 +241,9 @@ namespace TowerWar.Sim
                     foreach (var u in a)
                         foreach (var v in b)
                         {
-                            if (u.Dead) break;
-                            if (v.Dead || u.Owner == v.Owner || u.Dist + v.Dist < u.Length) continue;
-                            u.Dead = v.Dead = true;
-                            Events.Add(new SimEvent { Type = EventType.Clash, Owner = u.Owner, PrevOwner = v.Owner, Pos = PosOf(u) });
+                            // Lanes are sorted from front to back, so nobody further back has met u either.
+                            if (u.Dead || u.Dist + v.Dist < u.Length) break;
+                            if (!v.Dead && u.Owner != v.Owner) Fight(u, v);
                         }
                 }
 
@@ -187,9 +252,61 @@ namespace TowerWar.Sim
                     if (!u.Dead && u.Dist >= u.Length - TowerRadius * 0.7f) { u.Dead = true; Arrive(u, Towers[u.To]); }
         }
 
+        /// <summary>Moves a lane front to back. Nobody overtakes: friends queue, and enemies caught from behind fight.</summary>
+        void Advance(List<Unit> lane, float dt)
+        {
+            Unit ahead = null;
+            foreach (var u in lane)
+            {
+                bool slowed = InSlowField(u);
+                if (slowed && !u.Slowed) Events.Add(new SimEvent { Type = EventType.Slowed, Owner = u.Owner, Unit = u.Kind, Pos = PosOf(u) });
+                u.Slowed = slowed; u.Prev = u.Dist;
+                float to = u.Dist + SpeedOf(u.Kind, u.Owner, u.Slowed) * dt;
+                if (ahead != null)
+                {
+                    bool friend = ahead.Owner == u.Owner;
+                    float limit = ahead.Dist - (friend ? GapOf(u.Kind) : Contact);
+                    if (to > limit)
+                    {
+                        to = Math.Max(u.Dist, limit);
+                        if (!friend) Fight(u, ahead);
+                    }
+                }
+                u.Dist = to;
+                if (!u.Dead) ahead = u;
+            }
+        }
+
+        bool InSlowField(Unit u)
+        {
+            foreach (var m in mages)
+                if (m.Owner != u.Owner && V2.Dist(PosOf(u), m.Pos) < SlowRange) return true;
+            return false;
+        }
+
+        V2 DirOf(Unit u) => (Towers[u.To].Pos - Towers[u.From].Pos) * (1f / u.Length);
+
+        void Fight(Unit u, Unit v)
+        {
+            int hits = Math.Min(u.Power, v.Power);
+            u.Power -= hits; v.Power -= hits; u.Dead = u.Power <= 0; v.Dead = v.Power <= 0;
+            Events.Add(new SimEvent
+            {
+                Type = EventType.Clash, Owner = u.Owner, PrevOwner = v.Owner, Pos = PosOf(u), Dir = DirOf(u),
+                Unit = u.Kind, PrevUnit = v.Kind, Died = u.Dead, PrevDied = v.Dead
+            });
+        }
+
         void Arrive(Unit u, Tower t)
         {
-            if (t.Owner == u.Owner)
+            Emit(EventType.Arrive, t, u.Owner, t.Owner);
+            // Each point of power lands separately, so a knight can break the last defender and still take the tower.
+            for (int hit = 0; hit < u.Power; hit++) Land(u.Owner, t);
+        }
+
+        void Land(int owner, Tower t)
+        {
+            if (t.Owner == owner)
             {
                 if (t.Units < MaxUnits) SetUnits(t, Math.Min(MaxUnits, t.Units + 1f));
                 else if (t.Links.Count > 0)
@@ -197,30 +314,29 @@ namespace TowerWar.Sim
                     // A full tower relays reinforcements to whichever charge is hungriest.
                     var best = t.Links[0];
                     foreach (var l in t.Links) if (l.Acc < best.Acc) best = l;
-                    best.Acc += 1f;
+                    best.Acc += 1f / PowerOf(UnitOf(t.Kind));
                 }
-                Emit(EventType.Arrive, t, u.Owner, t.Owner);
                 return;
             }
-            Emit(EventType.Arrive, t, u.Owner, t.Owner);
-            float left = t.Units - (t.Kind == TowerKind.Fortress ? 0.5f : 1f);
+            // Nobody mans the walls of a grey fortress, or taking one would never pay.
+            float left = t.Units - (t.Kind == TowerKind.Fortress && t.Owner != Neutral ? 0.5f : 1f);
             if (left >= 0f) { SetUnits(t, left); return; }
             int prev = t.Owner;
             t.Links.Clear();
-            t.Owner = u.Owner; t.Units = 1f; t.CannonTimer = CannonInterval;
-            if (u.Owner == Player && RushLeft <= 0f) RushCharge = Math.Min(1f, RushCharge + 0.2f * (1f + perks.RushBonus));
-            Emit(EventType.Capture, t, u.Owner, prev);
+            t.Owner = owner; t.Units = 1f; t.Tier = 1; t.CannonTimer = CannonInterval;
+            if (owner == Player && RushLeft <= 0f) RushCharge = Math.Min(1f, RushCharge + 0.2f * (1f + perks.RushBonus));
+            Emit(EventType.Capture, t, owner, prev);
         }
 
         void SetUnits(Tower t, float units)
         {
             int before = t.Level;
-            t.Units = units;
+            t.Units = units; t.Tier = TierFor(units, t.Tier);
             int after = t.Level;
             if (after > before) Emit(EventType.LevelUp, t, t.Owner);
             else if (after < before)
             {
-                while (t.Links.Count > t.MaxLinks) t.Links.RemoveAt(t.Links.Count - 1);
+                while (t.Links.Count > t.MaxLinks) Cut(t.Links[t.Links.Count - 1]);
                 Emit(EventType.LevelDown, t, t.Owner);
             }
         }
@@ -241,8 +357,12 @@ namespace TowerWar.Sim
                         if (d < bestD) { bestD = d; best = u; }
                     }
                 if (best == null) continue;
-                best.Dead = true; t.CannonTimer = CannonInterval;
-                Events.Add(new SimEvent { Type = EventType.CannonShot, Tower = t.Id, Owner = t.Owner, PrevOwner = best.Owner, Pos = PosOf(best) });
+                best.Dead = --best.Power <= 0; t.CannonTimer = CannonInterval;
+                Events.Add(new SimEvent
+                {
+                    Type = EventType.CannonShot, Tower = t.Id, Owner = t.Owner, PrevOwner = best.Owner, Pos = PosOf(best),
+                    Dir = DirOf(best), PrevUnit = best.Kind, PrevDied = best.Dead
+                });
             }
         }
 

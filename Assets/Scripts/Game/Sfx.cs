@@ -1,105 +1,147 @@
-using System;
 using UnityEngine;
 
 namespace TowerWar.Game
 {
-    /// <summary>All audio is synthesised at start-up, so the project ships no sound files.</summary>
+    public enum Track { None, Menu, Battle1, Battle2, Battle3, Boss }
+
+    /// <summary>Plays the sounds and music in Resources/Audio. Music crossfades between screens and dips under fanfares.</summary>
     public class Sfx : MonoBehaviour
     {
-        const int Rate = 44100;
-        AudioSource[] voices; AudioSource music; int next; float lastPop; int combo;
-        AudioClip pop, clash, capture, lost, link, cut, click, win, lose, rush, level, cannon;
+        const float FadeTime = 0.9f, MenuVolume = 0.30f, BattleVolume = 0.24f, Ducked = 0.22f;
+
+        struct Voice { public AudioSource Source; public float Ends; public int Rank; }
+
+        // Higher ranks may cut off lower ones when every voice is busy. Crowd sounds may only fill a few voices.
+        const int Crowd = 0, Normal = 1, Important = 2, CrowdVoices = 5;
+        readonly Voice[] voices = new Voice[12];
+        readonly AudioSource[] decks = new AudioSource[2]; readonly float[] fades = new float[2];
+        int deck; Track track; float duck = 1, duckUntil, lastPop, lastClash, lastCannon, lastMagic, lastGallop, lastCoin; int combo, clashes, coins;
+        AudioClip pop, capture, lost, link, cut, click, win, lose, rush, level, cannon, magic, gallop, star, coin;
+        readonly AudioClip[] clash = new AudioClip[3];
 
         public void Init()
         {
-            voices = new AudioSource[10];
-            for (int i = 0; i < voices.Length; i++) { voices[i] = gameObject.AddComponent<AudioSource>(); voices[i].playOnAwake = false; }
-            pop = Make("pop", 0.09f, t => Tone(520 + 900 * t, t) * Decay(t, 45));
-            clash = Make("clash", 0.07f, t => (Noise() * 0.5f + Tone(190, t) * 0.5f) * Decay(t, 60));
-            capture = Notes("capture", new[] { 523f, 659f, 784f, 1047f }, 0.07f, 0.35f);
-            lost = Notes("lost", new[] { 392f, 311f, 233f }, 0.1f, 0.35f);
-            level = Notes("level", new[] { 784f, 1175f }, 0.06f, 0.2f);
-            link = Make("link", 0.16f, t => Tone(300 + 1700 * t, t) * Decay(t, 18));
-            cut = Make("cut", 0.14f, t => (Noise() * 0.6f + Tone(900 - 4000 * t, t) * 0.4f) * Decay(t, 28));
-            click = Make("click", 0.06f, t => Tone(680, t) * Decay(t, 70));
-            rush = Make("rush", 0.7f, t => (Tone(180 + 900 * t, t) + Tone(270 + 1350 * t, t)) * 0.45f * Mathf.Sin(Mathf.PI * t / 0.7f));
-            cannon = Make("cannon", 0.22f, t => (Noise() * 0.5f * Decay(t, 40) + Tone(150 - 300 * t, t) * Decay(t, 16)));
-            win = Notes("win", new[] { 523f, 659f, 784f, 1047f, 784f, 1047f, 1319f }, 0.11f, 0.7f);
-            lose = Notes("lose", new[] { 392f, 349f, 311f, 262f }, 0.2f, 0.6f);
-            music = gameObject.AddComponent<AudioSource>(); music.clip = Song(); music.loop = true; music.volume = 0.16f;
-            Refresh();
+            for (int i = 0; i < voices.Length; i++) voices[i].Source = NewSource();
+            for (int i = 0; i < decks.Length; i++) { decks[i] = NewSource(); decks[i].loop = true; decks[i].priority = 0; decks[i].volume = 0; }
+            pop = Load("Pop"); capture = Load("Capture"); lost = Load("Lost"); link = Load("Link"); cut = Load("Cut"); click = Load("Click");
+            win = Load("Win"); lose = Load("Lose"); rush = Load("Rush"); level = Load("LevelUp"); cannon = Load("Cannon"); magic = Load("Magic");
+            gallop = Load("Gallop"); star = Load("Star"); coin = Load("Coin");
+            for (int i = 0; i < clash.Length; i++) clash[i] = Load("Clash" + (i + 1));
         }
 
-        public void Refresh() { if (Save.Data.Sound) { if (!music.isPlaying) music.Play(); } else music.Stop(); }
+        AudioSource NewSource() { var s = gameObject.AddComponent<AudioSource>(); s.playOnAwake = false; s.spatialBlend = 0; return s; }
+        static AudioClip Load(string name) => Resources.Load<AudioClip>("Audio/" + name);
 
-        void Play(AudioClip c, float vol = 0.6f, float pitch = 1f)
+        /// <summary>Applies the player's sound setting.</summary>
+        public void Refresh()
         {
-            if (!Save.Data.Sound) return;
-            var v = voices[next++ % voices.Length];
-            v.pitch = pitch; v.volume = vol; v.clip = c; v.Play();
+            bool on = Save.Data.Sound;
+            if (!on) foreach (var v in voices) v.Source.Stop();
+            foreach (var d in decks)
+                if (d.clip != null) { if (!on) d.Pause(); else if (!d.isPlaying) { d.UnPause(); if (!d.isPlaying) d.Play(); } }
         }
+
+        // ---- Music ----
+
+        public static Track TrackFor(int level, bool boss) => boss ? Track.Boss : ((level - 1) / 10 % 5) switch { 0 => Track.Battle1, 1 => Track.Battle2, 2 => Track.Battle2, 3 => Track.Battle3, _ => Track.Battle1 };
+
+        public void Music(Track next)
+        {
+            if (next == track) return;
+            track = next; deck = 1 - deck; var d = decks[deck];
+            // Going straight back to the music that is still fading out just turns the fade around.
+            if (d.clip != null && d.clip.name == next.ToString()) return;
+            d.Stop(); fades[deck] = 0; d.volume = 0; Unload(d);
+            if (next == Track.None) return;
+            d.clip = Load(next.ToString());
+            if (Save.Data.Sound) d.Play();
+        }
+
+        static void Unload(AudioSource d) { var old = d.clip; d.clip = null; if (old != null) Resources.UnloadAsset(old); }
+
+        void Duck(float seconds) => duckUntil = Mathf.Max(duckUntil, Time.unscaledTime + seconds);
+
+        void Update()
+        {
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            bool low = Time.unscaledTime < duckUntil;
+            duck = Mathf.MoveTowards(duck, low ? Ducked : 1, dt * (low ? 8 : 1.1f));
+            float full = (track == Track.Menu ? MenuVolume : BattleVolume) * duck;
+            for (int i = 0; i < decks.Length; i++)
+            {
+                if (decks[i].clip == null) continue;
+                fades[i] = Mathf.MoveTowards(fades[i], i == deck ? 1 : 0, dt / FadeTime);
+                // Equal-power curves keep the loudness steady through a crossfade.
+                decks[i].volume = Mathf.Sin(fades[i] * Mathf.PI * 0.5f) * full;
+                if (i != deck && fades[i] <= 0) { decks[i].Stop(); Unload(decks[i]); }
+            }
+        }
+
+        // ---- Effects ----
+
+        void Play(AudioClip c, float volume, float pitch = 1f, int rank = Normal)
+        {
+            if (c == null || !Save.Data.Sound) return;
+            float now = Time.unscaledTime; int pick = -1, crowd = 0;
+            for (int i = 0; i < voices.Length; i++)
+            {
+                if (voices[i].Ends <= now) { pick = i; continue; }
+                if (voices[i].Rank == Crowd) crowd++;
+            }
+            if (rank == Crowd && (pick < 0 || crowd >= CrowdVoices)) return;
+            if (pick < 0)
+                for (int i = 0; i < voices.Length; i++)
+                    if (voices[i].Rank <= rank && (pick < 0 || voices[i].Rank < voices[pick].Rank || voices[i].Rank == voices[pick].Rank && voices[i].Ends < voices[pick].Ends)) pick = i;
+            if (pick < 0) return;
+            var s = voices[pick].Source; s.pitch = pitch; s.volume = volume; s.clip = c; s.Play();
+            voices[pick].Ends = now + c.length / pitch; voices[pick].Rank = rank;
+        }
+
+        static bool TooSoon(ref float last, float gap)
+        {
+            float now = Time.unscaledTime;
+            if (now - last < gap) return true;
+            last = now; return false;
+        }
+
+        static readonly int[] Scale = { 0, 2, 4, 7, 9 };
+        static float Climb(int step) => Mathf.Pow(2, (Scale[step % 5] + 12 * (step / 5)) / 12f);
 
         /// <summary>Pops climb a pentatonic scale while soldiers keep landing.</summary>
         public void Pop()
         {
-            float now = Time.unscaledTime;
-            if (now - lastPop < 0.05f) return;
-            combo = now - lastPop < 0.6f ? combo + 1 : 0; lastPop = now;
-            int[] scale = { 0, 2, 4, 7, 9 }; int s = Mathf.Min(combo / 2, 12);
-            Play(pop, 0.26f, Mathf.Pow(2, (scale[s % 5] + 12 * (s / 5)) / 12f) * 0.8f);
+            float since = Time.unscaledTime - lastPop;
+            if (TooSoon(ref lastPop, 0.05f)) return;
+            combo = since < 0.6f ? combo + 1 : 0;
+            Play(pop, 0.26f, Climb(Mathf.Min(combo / 2, 12)) * 0.8f, Crowd);
         }
-        float lastClash;
-        public void Clash() { if (Time.unscaledTime - lastClash < 0.07f) return; lastClash = Time.unscaledTime; Play(clash, 0.16f, UnityEngine.Random.Range(0.9f, 1.2f)); }
-        public void Capture() => Play(capture, 0.6f);
-        public void Lost() => Play(lost, 0.5f);
-        public void Level() => Play(level, 0.35f);
-        public void Link() => Play(link, 0.4f);
-        public void Cut() => Play(cut, 0.4f);
+
+        public void Clash() { if (!TooSoon(ref lastClash, 0.07f)) Play(clash[clashes++ % clash.Length], 0.2f, Random.Range(0.92f, 1.12f), Crowd); }
+        public void Cannon() { if (!TooSoon(ref lastCannon, 0.08f)) Play(cannon, 0.36f, Random.Range(0.92f, 1.08f)); }
+        /// <summary>A mage tower's slowing field at work.</summary>
+        public void Magic() { if (!TooSoon(ref lastMagic, 0.45f)) Play(magic, 0.34f, Random.Range(0.95f, 1.05f)); }
+        /// <summary>Cavalry setting off.</summary>
+        public void Gallop() { if (!TooSoon(ref lastGallop, 0.5f)) Play(gallop, 0.26f, Random.Range(0.95f, 1.06f), Crowd); }
+        public void Capture() { Duck(0.7f); Play(capture, 0.62f, 1, Important); }
+        public void Lost() => Play(lost, 0.55f, 1, Important);
+        public void Level() => Play(level, 0.42f);
+        public void Link() => Play(link, 0.42f);
+        public void Cut() => Play(cut, 0.42f);
         public void Click() => Play(click, 0.5f);
-        public void Rush() => Play(rush, 0.6f);
-        public void Cannon() => Play(cannon, 0.3f, UnityEngine.Random.Range(0.9f, 1.1f));
-        public void Win() => Play(win, 0.7f);
-        public void Lose() => Play(lose, 0.6f);
-
-        static readonly System.Random rng = new System.Random(5);
-        static float Noise() => (float)rng.NextDouble() * 2 - 1;
-        static float Tone(float f, float t) { float p = 2 * Mathf.PI * f * t; return Mathf.Sin(p) * 0.8f + Mathf.Sin(p * 2) * 0.15f; }
-        static float Decay(float t, float k) => Mathf.Exp(-t * k) * Mathf.Min(1, t * 400);
-
-        static AudioClip Make(string name, float len, Func<float, float> f)
+        public void Rush() => Play(rush, 0.65f, 1, Important);
+        public void Win() { Duck(win.length - 0.4f); Play(win, 0.72f, 1, Important); }
+        public void Lose() { Duck(lose.length - 0.3f); Play(lose, 0.65f, 1, Important); }
+        /// <param name="index">The second and third stars of a result ring higher.</param>
+        public void Star(int index = 0) => Play(star, 0.6f, Climb(index * 2), Important);
+        /// <summary>The battle clock takes a star away.</summary>
+        public void StarLost() => Play(star, 0.45f, 0.55f, Important);
+        /// <summary>Coins landing in the purse climb in pitch like pops do.</summary>
+        public void Coin()
         {
-            var d = new float[(int)(len * Rate)];
-            for (int i = 0; i < d.Length; i++) d[i] = Mathf.Clamp(f(i / (float)Rate) * Mathf.Min(1, (d.Length - i) / 300f), -1, 1);
-            var c = AudioClip.Create(name, d.Length, 1, Rate, false); c.SetData(d, 0); return c;
-        }
-
-        static AudioClip Notes(string name, float[] notes, float gap, float tail) => Make(name, gap * notes.Length + tail, t =>
-        {
-            float s = 0;
-            for (int i = 0; i < notes.Length; i++) { float u = t - i * gap; if (u >= 0) s += Tone(notes[i], u) * Decay(u, i == notes.Length - 1 ? 6 : 12) * 0.5f; }
-            return s;
-        });
-
-        static AudioClip Song()
-        {
-            const float beat = 60f / 104f / 2f; const int steps = 64;
-            var d = new float[(int)(beat * steps * Rate)];
-            int[] roots = { 0, -3, 5, 7 }; int[] tune = { 0, 4, 7, 12, 9, 7, 4, 7, 0, 7, 12, 14, 12, 9, 7, 4 };
-            void Note(int step, float semis, float vol, float k)
-            {
-                float f = 261.63f * Mathf.Pow(2, semis / 12f); int start = (int)(step * beat * Rate), len = (int)(1.2f * Rate);
-                // Wrapping note tails to the start keeps the loop seamless.
-                for (int i = 0; i < len; i++) { float t = i / (float)Rate; d[(start + i) % d.Length] += Tone(f, t) * Decay(t, k) * Mathf.Min(1, (len - i) / 800f) * vol; }
-            }
-            for (int s = 0; s < steps; s++)
-            {
-                int root = roots[s / 16];
-                if (s % 4 == 0) Note(s, root - 12, 0.4f, 5);
-                if (s % 8 == 4) { Note(s, root + 4, 0.14f, 7); Note(s, root + 7, 0.14f, 7); }
-                if ((s * 5 + s / 16) % 8 < 5) Note(s, root + tune[(s + s / 32 * 3) % 16], 0.2f, 9);
-            }
-            for (int i = 0; i < d.Length; i++) d[i] = Mathf.Clamp(d[i], -1, 1);
-            var c = AudioClip.Create("Song", d.Length, 1, Rate, false); c.SetData(d, 0); return c;
+            float since = Time.unscaledTime - lastCoin;
+            if (TooSoon(ref lastCoin, 0.045f)) return;
+            coins = since < 0.4f ? coins + 1 : 0;
+            Play(coin, 0.36f, Mathf.Min(1 + coins * 0.03f, 1.4f));
         }
     }
 }
